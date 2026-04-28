@@ -3,6 +3,7 @@
 ## System Requirements
 
 Build a dynamic QR code system where:
+
 - Users submit a long URL and get back a short URL token + QR code image
 - The QR code encodes a short URL that redirects (302) to the original URL via your server
 - Users can modify the target URL after QR code creation
@@ -16,13 +17,12 @@ Build a dynamic QR code system where:
 Answer these before you start coding:
 
 1. **Static vs Dynamic QR Code:** Why does this system use dynamic QR codes (encode short URL) instead of static (encode original URL directly)? When would you choose static instead?
-
+   Ans: 1.可以達成數據追蹤及QR code編碼結構簡單更容易掃描, 2.使用靜態編碼考量點有隱私及成本以及不改變內容的狀況。
 2. **Token Generation:** How will you generate short URL tokens? What happens when two different URLs produce the same token? How does collision probability change as the number of tokens grows?
-
+   Ans:1.Hashing, 2.Collision,3.Collision機率呈指數上升
 3. **Redirect Strategy:** Why 302 (temporary) instead of 301 (permanent)? What are the trade-offs for analytics, URL modification, and latency?
-
+   Ans:1.希望 QR code 擁有者可以刪除或修改對應關係，確保每次都取得最新狀態。2.
 4. **URL Normalization:** What normalization rules do you need? Why is `http://Example.com/` and `https://example.com` potentially the same URL?
-
 5. **Error Semantics:** What should happen when someone scans a deleted link vs a non-existent link? Should the HTTP status codes be different?
 
 ## Verification

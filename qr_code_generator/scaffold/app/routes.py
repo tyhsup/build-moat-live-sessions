@@ -15,6 +15,10 @@ from .url_validator import validate_url
 
 router = APIRouter()
 
+@router.get("/")
+def read_root():
+    return {"message": "QR Code Generator API is running. Visit /docs for documentation."}
+
 # In-memory cache (simulates Redis for prototype)
 redirect_cache: dict[str, str] = {}
 
@@ -52,19 +56,40 @@ def create_qr(req: CreateRequest, db: Session = Depends(get_db)):
 
 @router.get("/r/{token}")
 def redirect(token: str, request: Request, db: Session = Depends(get_db)):
-    """Redirect fallback flow: Cache -> DB -> 404/410 (from slides mermaid diagram)"""
-    # TODO: Implement this function
-    #
-    # Design decision: the redirect path is the hottest path in the system, so
-    # we use a cache-first strategy (Cache -> DB -> 404/410) to minimize DB load
-    # while still handling soft-deleted and expired links.
-    #
-    # Hints:
-    # 1. Check redirect_cache first — on hit, call _record_scan() and return
-    #    RedirectResponse(status_code=302).
-    # 2. On miss, query the DB: raise 404 if not found, 410 if is_deleted or
-    #    past expires_at; otherwise warm the cache, _record_scan(), and 302.
-    raise NotImplementedError("redirect() is not yet implemented")
+    """
+    Redirect fallback flow: Cache -> DB -> 404/410
+    實作階層式檢查邏輯：優先檢查記憶體快取，若未命中則查詢資料庫並進行狀態驗證。
+    """
+    
+    # 1. 優先檢查 Cache (Hit)
+    if token in redirect_cache:
+        target_url = redirect_cache[token]
+        # 命中快取時，仍需記錄掃描行為
+        _record_scan(token, request, db)
+        return RedirectResponse(url=target_url, status_code=302)
+
+    # 2. Cache Miss -> 查詢資料庫 (DB)
+    mapping = db.query(UrlMapping).filter(UrlMapping.token == token).first()
+
+    # 3. 驗證資料庫紀錄是否存在 (404)
+    if not mapping:
+        raise HTTPException(status_code=404, detail="Not Found")
+
+    # 4. 驗證是否已被刪除 (410 Gone)
+    if mapping.is_deleted:
+        raise HTTPException(status_code=410, detail="Gone")
+
+    # 5. 驗證是否已過期 (410 Gone)
+    if mapping.expires_at and mapping.expires_at < datetime.utcnow():
+        raise HTTPException(status_code=410, detail="Link Expired")
+
+    # 6. 驗證通過：更新快取並回傳結果
+    redirect_cache[token] = mapping.original_url
+    
+    # 記錄掃描行為
+    _record_scan(token, request, db)
+
+    return RedirectResponse(url=mapping.original_url, status_code=302)
 
 
 @router.get("/api/qr/{token}", response_model=QRInfoResponse)
