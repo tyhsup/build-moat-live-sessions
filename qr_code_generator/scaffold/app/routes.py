@@ -15,9 +15,6 @@ from .url_validator import validate_url
 
 router = APIRouter()
 
-@router.get("/")
-def read_root():
-    return {"message": "QR Code Generator API is running. Visit /docs for documentation."}
 
 # In-memory cache (simulates Redis for prototype)
 redirect_cache: dict[str, str] = {}

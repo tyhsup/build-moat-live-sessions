@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QR Code Generator</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>QR Code Generator</h1>
+            <p class="subtitle">簡潔、快速、動態管理</p>
+        </header>
+
+        <main class="glass-card">
+            <section id="info-section" class="hidden">
+                <label>目前網址</label>
+                <div id="current-url" class="url-display">請輸入網址開始</div>
+            </section>
+
+            <section class="input-section">
+                <label for="url-input">輸入新網址</label>
+                <div class="input-group">
+                    <input type="url" id="url-input" placeholder="https://example.com" required>
+                    <button id="action-btn" class="primary-btn">產生 QR Code</button>
+                </div>
+            </section>
+
+            <section id="qr-section" class="hidden">
+                <label>QR Code 顯示區</label>
+                <div class="qr-container">
+                    <img id="qr-image" src="" alt="QR Code">
+                    <div class="short-url-box">
+                        <span id="short-url"></span>
+                        <button onclick="copyShortUrl()" class="copy-btn">複製</button>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <div id="toast" class="toast"></div>
+    </div>
+
+    <script>
+        let currentToken = null;
+
+        const actionBtn = document.getElementById('action-btn');
+        const urlInput = document.getElementById('url-input');
+        const infoSection = document.getElementById('info-section');
+        const qrSection = document.getElementById('qr-section');
+        const currentUrlDisplay = document.getElementById('current-url');
+        const qrImage = document.getElementById('qr-image');
+        const shortUrlDisplay = document.getElementById('short-url');
+
+        actionBtn.addEventListener('click', async () => {
+            const url = urlInput.value.trim();
+            if (!url) {
+                showToast("請輸入有效的網址", "error");
+                return;
+            }
+
+            if (currentToken) {
+                await updateUrl(url);
+            } else {
+                await createQr(url);
+            }
+        });
+
+        async function createQr(url) {
+            try {
+                const response = await fetch('/api/qr/create', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url })
+                });
+
+                if (!response.ok) throw new Error(await response.text());
+
+                const data = await response.json();
+                currentToken = data.token;
+                
+                updateUI(data);
+                showToast("QR Code 已成功產生！");
+            } catch (err) {
+                showToast(`錯誤: ${err.message}`, "error");
+            }
+        }
+
+        async function updateUrl(url) {
+            try {
+                const response = await fetch(`/api/qr/${currentToken}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url })
+                });
+
+                if (!response.ok) throw new Error(await response.text());
+
+                const data = await response.json();
+                currentUrlDisplay.textContent = data.original_url;
+                qrImage.src = `/api/qr/${currentToken}/image?t=${Date.now()}`;
+                urlInput.value = "";
+                showToast("目標網址已更新！");
+            } catch (err) {
+                showToast(`更新失敗: ${err.message}`, "error");
+            }
+        }
+
+        function updateUI(data) {
+            infoSection.classList.remove('hidden');
+            qrSection.classList.remove('hidden');
+            currentUrlDisplay.textContent = data.original_url;
+            qrImage.src = data.qr_code_url;
+            shortUrlDisplay.textContent = data.short_url;
+            actionBtn.textContent = "修改目標網址";
+            urlInput.placeholder = "輸入新網址進行修改";
+            urlInput.value = "";
+        }
+
+        function showToast(msg, type = "success") {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.className = `toast show ${type}`;
+            setTimeout(() => toast.classList.remove('show'), 3000);
+        }
+
+        function copyShortUrl() {
+            navigator.clipboard.writeText(shortUrlDisplay.textContent);
+            showToast("短網址已複製");
+        }
+    </script>
+</body>
+</html>
