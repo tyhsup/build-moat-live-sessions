@@ -2,7 +2,7 @@ import io
 from datetime import datetime
 
 import qrcode
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, File, Form, UploadFile
 from fastapi.responses import RedirectResponse, StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -12,6 +12,7 @@ from .models import ScanEvent, UrlMapping
 from .schemas import CreateRequest, CreateResponse, QRInfoResponse, UpdateRequest
 from .token_gen import generate_token
 from .url_validator import validate_url
+from .qr_service import generate_qr_with_logo
 
 router = APIRouter()
 
@@ -48,6 +49,51 @@ def create_qr(req: CreateRequest, db: Session = Depends(get_db)):
         short_url=short_url,
         qr_code_url=f"{BASE_URL}/api/qr/{token}/image",
         original_url=normalized_url,
+    )
+
+
+@router.post("/api/qr/with-logo")
+async def create_qr_with_logo(
+    url: str = Form(...),
+    logo: UploadFile = File(...),
+    db: Session = Depends(get_db)
+):
+    try:
+        normalized_url = validate_url(url)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+    token = generate_token(normalized_url, db)
+    
+    mapping = UrlMapping(
+        token=token,
+        original_url=normalized_url,
+    )
+    db.add(mapping)
+    db.commit()
+
+    # Warm cache
+    redirect_cache[token] = normalized_url
+
+    try:
+        logo_content = await logo.read()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Failed to read logo file")
+
+    try:
+        qr_image_bytes = generate_qr_with_logo(f"{BASE_URL}/r/{token}", logo_content)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"QR Code generation failed: {str(e)}")
+
+    headers = {
+        "X-QR-Token": token,
+        "X-Short-Url": f"{BASE_URL}/r/{token}"
+    }
+
+    return StreamingResponse(
+        io.BytesIO(qr_image_bytes),
+        media_type="image/png",
+        headers=headers
     )
 
 
